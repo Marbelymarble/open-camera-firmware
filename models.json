@@ -2607,11 +2607,14 @@
     {
       "id": "lumix-dmc-tz100",
       "brand": "lumix",
-      "group": "tz",
-      "model": "DMC-TZ100",
-      "soc": "Venus Engine (MN103S / ARM)",
+      "group": "encmode3",
+      "model": "DMC-TZ100 / DMC-ZS100 / TZ101 / TZ110 / ZS110 / TX1",
+      "firmware": [
+        "ZS100V12.bin"
+      ],
+      "partitions": "22 (4 plain/sparse, 18 encrypted)",
       "support": "READ-ONLY",
-      "verification": "Partial (Read-only `info`/`unpack` — NO CFW)",
+      "verification": "Read-only (`info`/`unpack`, 18/18 SHA-256 verified with `--key` — NO CFW)",
       "repo": "lumix-tz100-firmware-tools"
     },
     {

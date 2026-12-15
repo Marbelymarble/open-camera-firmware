@@ -38,7 +38,7 @@
 </details>
 
 <details open>
-<summary><strong>Travel Zoom — TZ / ZS Series (18 models — <code>encMode=1</code> MT19937)</strong></summary>
+<summary><strong>Travel Zoom — TZ / ZS Series (17 models — <code>encMode=1</code> MT19937)</strong></summary>
 
 | Model | SoC / CPU | Firmware Tested | Partitions | SDRAM VMA (auto) | Roundtrip SHA-256 | Companion Repo |
 | :--- | :--- | :--- | :---: | :--- | :--- | :--- |
@@ -50,7 +50,6 @@
 | **DMC-TZ9 / DMC-ZS6** | Venus Engine HD II (MN103S) | `TZ9__V11.bin` | 13 | `0x77900000` | **100% Bit-for-Bit** | [lumix-tz9-firmware-tools](https://github.com/iampaulc/lumix-tz9-firmware-tools) |
 | **DMC-TZ65** | Venus Engine IV (MN103S) | `TZ65_110.bin` | 9 | `0x77900000` | **100% Bit-for-Bit** | [lumix-tz65-firmware-tools](https://github.com/iampaulc/lumix-tz65-firmware-tools) |
 | **DMC-TZ22** | Venus Engine FHD (MN103S) | `TZ20_V12.bin` | 17 | `0x7b600000` | **100% Bit-for-Bit** | [lumix-tz22-firmware-tools](https://github.com/iampaulc/lumix-tz22-firmware-tools) |
-| **DMC-TZ100** | Venus Engine (MN103S / ARM) | — | undefined | — | **Partial (Read-only `info`/`unpack` — NO CFW)** | [lumix-tz100-firmware-tools](https://github.com/iampaulc/lumix-tz100-firmware-tools) |
 | **DMC-TZ200** | Venus Engine (MN103S / ARM) | — | undefined | — | **Partial (Read-only `info`/`unpack` — NO CFW)** | [lumix-tz200-firmware-tools](https://github.com/iampaulc/lumix-tz200-firmware-tools) |
 | **DMC-TZ27** | Venus Engine (MN103S / ARM) | — | undefined | — | **Partial (Read-only `info`/`unpack` — NO CFW)** | [lumix-tz27-firmware-tools](https://github.com/iampaulc/lumix-tz27-firmware-tools) |
 | **DMC-TZ30** | Venus Engine (MN103S / ARM) | — | undefined | — | **Partial (Read-only `info`/`unpack` — NO CFW)** | [lumix-tz30-firmware-tools](https://github.com/iampaulc/lumix-tz30-firmware-tools) |
@@ -116,7 +115,7 @@
 </details>
 
 <details open>
-<summary><strong>Partial Support — <code>encMode=3 / hashMode=3</code> Read-Only, NO CFW (44 models — 5-round AES-128-CBC decryption, ECDSA P-256 protected)</strong></summary>
+<summary><strong>Partial Support — <code>encMode=3 / hashMode=3</code> Read-Only, NO CFW (45 models — 5-round AES-128-CBC decryption, ECDSA P-256 protected)</strong></summary>
 
 `open-camera-firmware.mjs` (`info` and `unpack`) verifies the outer CRC-32 (`@0x040`) and parses the unencrypted container header (`"panasonic"` @ `0x200`, 64-byte **ECDSA P-256** signature @ `0x220`, inner `UPD\0` @ `0x2A0`, and 92-byte partition entries @ `0x2EC` containing each partition's 32-byte plaintext `SHA-256` and 16-byte `IV`).
 
@@ -174,6 +173,7 @@ Keys indexed in [`keys.json`](./keys.json) (currently **DMC-GM1**, **DMC-GM5**) 
 | **DC-S5M2X** | `S5m2XV27.bin` | 58 (15 plain/sparse, 43 encrypted) | Partial (Read-only `info`/`unpack` — NO CFW) | [lumix-s5m2x-firmware-tools](https://github.com/iampaulc/lumix-s5m2x-firmware-tools) |
 | **DMC-SZ5** | `SZ5__V12.bin` | 20 (4 plain/sparse, 16 encrypted) | Partial (Read-only `info`/`unpack` — NO CFW) | [lumix-sz5-firmware-tools](https://github.com/iampaulc/lumix-sz5-firmware-tools) |
 | **DMC-SZ7** | `SZ7__V11.bin` | 17 (5 plain/sparse, 12 encrypted) | Partial (Read-only `info`/`unpack` — NO CFW) | [lumix-sz7-firmware-tools](https://github.com/iampaulc/lumix-sz7-firmware-tools) |
+| **DMC-TZ100 / DMC-ZS100 / TZ101 / TZ110 / ZS110 / TX1** | `ZS100V12.bin` | 22 (4 plain/sparse, 18 encrypted) | Read-only (`info`/`unpack`, 18/18 SHA-256 verified with `--key` — NO CFW) | [lumix-tz100-firmware-tools](https://github.com/iampaulc/lumix-tz100-firmware-tools) |
 
 *(Other 2013+ Lumix models in the same `encMode=3` generation — such as **GH3, GH4, LX100, TZ60/ZS40, TZ70/ZS50, FT5, FZ80, FZ300, FZ1000, LX10, TZ100, TZ200**, etc. — share this layout.)*
 
