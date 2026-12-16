@@ -280,6 +280,22 @@ const GROUPS = {
       ],
     },
     {
+      id: 'gen2',
+      title: 'Nikon DSLR — Gen 2 Container',
+      subtitle: 'CFW-FULL (<code>0x20</code> SHA-1 + XOR + <code>nkpack</code>)',
+      intro: 'These models use the Gen 2 container (`0x20` header + `0x20` spaces + 3-table XOR `@0x40`). `header[0:20]` is SHA-1 of the decrypted container followed by the 8-byte model key in [`keys.json`](./keys.json). `repack` recomputes that digest. `header[20:32]` is copied unchanged.',
+      columns: ['Model', 'SoC / CPU', 'Container', 'Support Level', 'Roundtrip SHA-256', 'Companion Repo'],
+      align: [':---', ':---', ':---', ':---', ':---', ':---'],
+      renderRow: (m, owner) => [
+        formatModelName(m),
+        m.soc,
+        formatContainer(m.container),
+        `\`${m.support}\``,
+        `**${m.verification}**`,
+        formatRepo(m.repo, owner),
+      ],
+    },
+    {
       id: 'gen2-readonly',
       title: 'Nikon EXPEED 5 / 6 / 7 DSLR &amp; Nikon Z — Gen 2 Container',
       subtitle: 'READ-ONLY (<code>0x20</code> Digest + <code>0x20</code> Spaces + XOR + <code>nkpack</code>)',

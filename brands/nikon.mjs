@@ -2,7 +2,8 @@
  * brands/nikon.mjs — Nikon DSLR / Nikon 1 / Z Firmware Module
  * Supports:
  *   - Legacy EXPEED 1-4 (CFW-FULL): 3-table XOR cipher (from offset 0), BE32 module directory, CRC-16 (0x1021).
- *   - Gen 2 EXPEED 5/6/7 & Nikon Z5..Z9/Z50/Zfc (READ-ONLY): 0x20 digest + 0x20 plaintext spaces + 3-table XOR (from 0x20).
+ *   - Gen 2 (packaging B): 0x20 header + 0x20 plaintext spaces + 3-table XOR (from 0x20).
+ *     header[0:20] = SHA-1(plaintext || K8). K8 is an 8-byte model key in keys.json. header[20:32] is preserved.
  *   - Nikon 1 EXPEED 3/3A/4A/5A (CFW-FULL): 0x20 plaintext spaces + N1 3-table XOR (512-entry T3, from 0x20), module+pkg CRC-16.
  */
 
@@ -47,6 +48,68 @@ export function crc16(buf) {
     crc = ((crc << 8) ^ CRC16_TAB[((crc >> 8) ^ buf[i]) & 0xff]) & 0xffff;
   }
   return crc;
+}
+
+// Module-name codes that identify a Gen 2 body. The K8 itself lives in keys.json.
+const GEN2_MODEL_CODES = {
+  '1530': 'D5600',
+};
+
+function lookupCatalogKey(brandName, mode, modelId) {
+  if (!modelId) return null;
+  try {
+    const catalogPath = new URL('../keys.json', import.meta.url);
+    const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+    return catalog?.[brandName]?.[mode]?.[modelId.toUpperCase()] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function modelIdFromNames(names) {
+  const blob = names.join('\n');
+  const hits = [];
+  for (const [code, modelId] of Object.entries(GEN2_MODEL_CODES)) {
+    const re = new RegExp(`(?:^|[^0-9])${code}(?:[^0-9]|$)`);
+    if (re.test(blob)) hits.push(modelId);
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
+
+function gen2Digest(plain, k8) {
+  return crypto.createHash('sha1').update(plain).update(k8).digest();
+}
+
+function k8BytesFromHex(hex) {
+  const s = String(hex).replace(/^0x/i, '').trim();
+  if (!/^[0-9a-fA-F]{16}$/.test(s)) {
+    throw new Error('Nikon Gen 2 --key must be 8 bytes (16 hex characters)');
+  }
+  return Buffer.from(s, 'hex');
+}
+
+function resolveGen2K8(modelId, explicitKeyHex) {
+  if (explicitKeyHex) return k8BytesFromHex(explicitKeyHex);
+  const keyHex = modelId ? lookupCatalogKey('nikon', 'gen2k8', modelId) : null;
+  if (!keyHex) {
+    throw new Error(`No built-in Gen 2 K8 for model "${modelId || 'unknown'}". Supply --key <16-hex>.`);
+  }
+  return k8BytesFromHex(keyHex);
+}
+
+function gen2CatalogMatches(plain, digest20, modelId) {
+  const keyHex = lookupCatalogKey('nikon', 'gen2k8', modelId);
+  if (!keyHex) return false;
+  try {
+    return gen2Digest(plain, k8BytesFromHex(keyHex)).equals(digest20);
+  } catch {
+    return false;
+  }
+}
+
+function encodeGen2(plain, header32) {
+  const xored = xorTransform(plain);
+  return Buffer.concat([header32, Buffer.alloc(0x20, 0x20), xored.subarray(0x20)]);
 }
 
 function isDecryptedContainer(buf) {
@@ -125,7 +188,7 @@ function parseContainer(dec) {
   return { count, dirSize, modules };
 }
 
-export function run(cmd, args) {
+export function run(cmd, args, opts = {}) {
   const [a1, a2] = args;
   if (cmd === 'info') {
     const raw = fs.readFileSync(a1);
@@ -140,7 +203,12 @@ export function run(cmd, args) {
     if (gen === 2) {
       console.log(`Container : Gen 2 (0x20 digest + 0x20 spaces + 3-table XOR @0x40)`);
       console.log(`Digest    : ${digestHex} (@0x00..0x20)`);
-      console.log(`Support   : PARTIAL (READ-ONLY — 0x00..0x20 header digest unverified for re-signing)`);
+      const modelId = modelIdFromNames(modules.map((m) => m.name));
+      const known = modelId && gen2CatalogMatches(dec, raw.subarray(0, 20), modelId);
+      console.log(known
+        ? `Header    : SHA-1 OK (${modelId}; plaintext || K8 from keys.json). Bytes 20..31 are preserved.`
+        : `Header    : SHA-1 (plaintext || model K8) has no matching keys.json entry. Pass --key <16-hex> to repack.`);
+      console.log(`Support   : ${known ? 'CFW-FULL' : 'PARTIAL (repack needs --key)'}`);
     } else if (gen === 'nikon1') {
       console.log(`Container : Nikon 1 (0x20 spaces + N1 3-table XOR @0x20)`);
       console.log(`Support   : CFW-FULL`);
@@ -179,27 +247,34 @@ export function run(cmd, args) {
     for (const m of modules) {
       fs.writeFileSync(path.join(a2, m.name), dec.subarray(m.offset, m.offset + m.size));
     }
+    const modelId = gen === 2 ? modelIdFromNames(modules.map((m) => m.name)) : null;
+    const known = modelId && gen2CatalogMatches(dec, Buffer.from(digestHex, 'hex').subarray(0, 20), modelId);
     const manifest = {
-      ...(gen === 2 ? { gen: 2, readOnly: true, digestHex } : gen === 'nikon1' ? { gen: 'nikon1' } : {}),
+      ...(gen === 2 ? {
+        gen: 2,
+        readOnly: !known,
+        digestHex,
+        ...(known ? { modelId } : {}),
+      } : gen === 'nikon1' ? { gen: 'nikon1' } : {}),
       headerHex: dec.subarray(0, 0x30).toString('hex'),
       trailingBytesHex: dec.subarray(modules.reduce((mx, m) => Math.max(mx, m.offset + m.size), dirSize)).toString('hex'),
       modules,
     };
     fs.writeFileSync(path.join(a2, 'nikon_manifest.json'), JSON.stringify(manifest, null, 2));
-    console.log(`Unpacked ${count} module(s) to ${a2}/${gen === 2 ? ' (Gen 2 READ-ONLY)' : ''}`);
+    const note = gen === 2 ? (known ? ` (Gen 2 ${modelId})` : ' (Gen 2, K8 unknown)') : '';
+    console.log(`Unpacked ${count} module(s) to ${a2}/${note}`);
     return;
   }
   if (cmd === 'repack') {
     const manifest = JSON.parse(fs.readFileSync(path.join(a1, 'nikon_manifest.json'), 'utf8'));
-    if (manifest.readOnly || manifest.gen === 2) {
-      throw new Error('Gen 2 Nikon firmware is READ-ONLY (0x00..0x20 header digest unverified for re-signing)');
-    }
     const hdr = Buffer.from(manifest.headerHex, 'hex');
     const dirBuf = Buffer.alloc(manifest.modules.length * 0x20);
     let cursor = hdr.length + dirBuf.length;
     const modBufs = [];
+    const names = [];
     for (let i = 0; i < manifest.modules.length; i++) {
       const m = manifest.modules[i];
+      names.push(m.name);
       const data = Buffer.from(fs.readFileSync(path.join(a1, m.name)));
       if (data.length >= 2) {
         data.writeUInt16BE(crc16(data.subarray(0, data.length - 2)), data.length - 2);
@@ -215,11 +290,23 @@ export function run(cmd, args) {
     }
     const trail = Buffer.from(manifest.trailingBytesHex || '', 'hex');
     const plain = Buffer.concat([hdr, dirBuf, ...modBufs, trail]);
-    if (manifest.gen === 'nikon1' && trail.length >= 2) {
-      const pkgEnd = cursor;
-      plain.writeUInt16BE(crc16(plain.subarray(0, pkgEnd)), pkgEnd);
+    if ((manifest.gen === 2 || manifest.gen === 'nikon1') && trail.length >= 2) {
+      plain.writeUInt16BE(crc16(plain.subarray(0, cursor)), cursor);
     }
-    const enc = manifest.gen === 'nikon1' ? n1XorTransform(plain) : xorTransform(plain);
+    let enc;
+    if (manifest.gen === 2) {
+      const explicit = opts.explicitKeyHex || null;
+      if (manifest.readOnly && !explicit) {
+        throw new Error('Gen 2 Nikon firmware is READ-ONLY (no K8 for this model in keys.json). Pass --key <16-hex>.');
+      }
+      const modelId = manifest.modelId || modelIdFromNames(names);
+      const digest20 = gen2Digest(plain, resolveGen2K8(modelId, explicit));
+      const old = Buffer.from(manifest.digestHex || '', 'hex');
+      const tail = old.length >= 32 ? old.subarray(20, 32) : Buffer.alloc(12);
+      enc = encodeGen2(plain, Buffer.concat([digest20, tail]));
+    } else {
+      enc = manifest.gen === 'nikon1' ? n1XorTransform(plain) : xorTransform(plain);
+    }
     fs.writeFileSync(a2, enc);
     console.log(`Repacked & encrypted ${a1}/ -> ${a2} (${enc.length} bytes, SHA-256: ${crypto.createHash('sha256').update(enc).digest('hex')})`);
     return;
