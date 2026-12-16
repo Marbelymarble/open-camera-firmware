@@ -4,6 +4,7 @@
  *   - Legacy EXPEED 1-4 (CFW-FULL): 3-table XOR cipher (from offset 0), BE32 module directory, CRC-16 (0x1021).
  *   - Gen 2 (packaging B): 0x20 header + 0x20 plaintext spaces + 3-table XOR (from 0x20).
  *     header[0:20] = SHA-1(plaintext || K8). K8 is an 8-byte model key in keys.json. header[20:32] is preserved.
+ *     decrypt/encrypt round-trip this framing. decrypt parks header[20:32] in the leading space field.
  *   - Nikon 1 EXPEED 3/3A/4A/5A (CFW-FULL): 0x20 plaintext spaces + N1 3-table XOR (512-entry T3, from 0x20), module+pkg CRC-16.
  */
 
@@ -110,6 +111,61 @@ function gen2CatalogMatches(plain, digest20, modelId) {
 function encodeGen2(plain, header32) {
   const xored = xorTransform(plain);
   return Buffer.concat([header32, Buffer.alloc(0x20, 0x20), xored.subarray(0x20)]);
+}
+
+// The first 32 plaintext bytes are spaces. encodeGen2 discards their XOR output
+// and writes a fresh space run, so decrypt can park the 12-byte header tail there
+// without changing the image encrypt hashes. Layout: 'G2' || tail[12] || spaces.
+function stampGen2Tail(plain, header32) {
+  const out = Buffer.from(plain);
+  out[0] = 0x47;
+  out[1] = 0x32;
+  header32.copy(out, 2, 20, 32);
+  return out;
+}
+
+function hasStampedGen2Tail(buf) {
+  if (buf.length < 0x20 || buf[0] !== 0x47 || buf[1] !== 0x32) return false;
+  for (let i = 14; i < 0x20; i++) if (buf[i] !== 0x20) return false;
+  return true;
+}
+
+function leadingSpaces(buf) {
+  if (buf.length < 0x20) return false;
+  for (let i = 0; i < 0x20; i++) if (buf[i] !== 0x20) return false;
+  return true;
+}
+
+// A decrypt output, or a plaintext someone edited. null means this is not a Gen 2 image.
+function gen2PlainFromDecryptOutput(buf) {
+  if (buf.length < 0x50) return null;
+  const marked = hasStampedGen2Tail(buf);
+  const spaces = leadingSpaces(buf);
+  const plain = Buffer.from(buf);
+  plain.fill(0x20, 0, 0x20);
+  if (!isDecryptedContainer(plain)) return null;
+  const { modules } = parseContainer(plain);
+  const modelId = modelIdFromNames(modules.map((m) => m.name));
+  if (!marked && !spaces && !modelId) return null;
+  return {
+    plain,
+    modelId,
+    tail: marked ? Buffer.from(buf.subarray(2, 14)) : null,
+  };
+}
+
+function sealPackageCrcs(plain) {
+  const { modules } = parseContainer(plain);
+  for (const m of modules) {
+    if (m.size >= 2 && m.offset >= 0 && m.offset + m.size <= plain.length) {
+      const end = m.offset + m.size;
+      plain.writeUInt16BE(crc16(plain.subarray(m.offset, end - 2)), end - 2);
+    }
+  }
+  const payloadEnd = modules.reduce((mx, m) => Math.max(mx, m.offset + m.size), 0);
+  if (payloadEnd + 2 <= plain.length) {
+    plain.writeUInt16BE(crc16(plain.subarray(0, payloadEnd)), payloadEnd);
+  }
 }
 
 function isDecryptedContainer(buf) {
@@ -227,13 +283,30 @@ export function run(cmd, args, opts = {}) {
   }
   if (cmd === 'decrypt') {
     const raw = fs.readFileSync(a1);
-    const out = (isGen2Header(raw) || isNikon1Header(raw)) ? decodeContainer(raw).dec : xorTransform(raw);
+    if (isGen2Header(raw)) {
+      const out = stampGen2Tail(decodeContainer(raw).dec, raw.subarray(0, 0x20));
+      fs.writeFileSync(a2, out);
+      console.log(`decrypt: ${a1} -> ${a2} (${out.length} bytes, Gen 2; header bytes 20..31 saved in the leading space field)`);
+      return;
+    }
+    const out = isNikon1Header(raw) ? decodeContainer(raw).dec : xorTransform(raw);
     fs.writeFileSync(a2, out);
     console.log(`decrypt: ${a1} -> ${a2} (${out.length} bytes)`);
     return;
   }
   if (cmd === 'encrypt') {
     const raw = fs.readFileSync(a1);
+    const carried = gen2PlainFromDecryptOutput(raw);
+    if (carried && (carried.modelId || carried.tail || opts.explicitKeyHex)) {
+      const explicit = opts.explicitKeyHex || null;
+      sealPackageCrcs(carried.plain);
+      const digest20 = gen2Digest(carried.plain, resolveGen2K8(carried.modelId, explicit));
+      const tail = carried.tail || Buffer.alloc(12);
+      const out = encodeGen2(carried.plain, Buffer.concat([digest20, tail]));
+      fs.writeFileSync(a2, out);
+      console.log(`encrypt: ${a1} -> ${a2} (${out.length} bytes, Gen 2)`);
+      return;
+    }
     const out = xorTransform(raw);
     fs.writeFileSync(a2, out);
     console.log(`encrypt: ${a1} -> ${a2} (${out.length} bytes)`);

@@ -61,7 +61,7 @@ export function main(argv = process.argv) {
     console.log('  Lumix / Leica : info, decrypt, encrypt, unpack, repack, wrap-elf, scan');
     console.log('  Fujifilm      : info, decrypt, unpack, verify, reseal');
     console.log('  Nikon         : info, decrypt, encrypt, unpack, repack, wrap-elf');
-    console.log('                  Gen 2 K8 is read from keys.json. --key <16-hex> overrides it.');
+    console.log('                  Gen 2 decrypt/encrypt round-trip the container. K8 comes from keys.json; --key <16-hex> overrides it.');
     process.exit(0);
   }
 
