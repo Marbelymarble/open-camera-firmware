@@ -55,11 +55,13 @@ export function main(argv = process.argv) {
   }
   const [cmd, a1, a2, a3] = posArgs;
   if (!cmd || cmd === '--help' || cmd === '-h') {
-    console.log('Usage: node open-camera-firmware.mjs <command> [args...] [--brand lumix|leica|fujifilm] [--version X.YY] [--rev <num|0xHex>] [--key <32-hex>]');
+    console.log('Usage: node open-camera-firmware.mjs <command> [args...] [--brand lumix|leica|fujifilm|nikon] [--version X.YY] [--rev <num|0xHex>] [--key <hex>]');
     console.log('');
     console.log('Commands:');
     console.log('  Lumix / Leica : info, decrypt, encrypt, unpack, repack, wrap-elf, scan');
     console.log('  Fujifilm      : info, decrypt, unpack, verify, reseal');
+    console.log('  Nikon         : info, decrypt, encrypt, unpack, repack, wrap-elf');
+    console.log('                  Gen 2 decrypt/encrypt round-trip the container. K8 comes from keys.json; --key <16-hex> overrides it.');
     process.exit(0);
   }
 
